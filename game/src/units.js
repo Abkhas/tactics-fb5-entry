@@ -149,6 +149,9 @@ export const CLASSES = {
   },
 };
 
+// The four crew, in the order the camp and the panel show them.
+export const CREW = ['warden', 'harpooner', 'stormcaller', 'mender'];
+
 export const ABILITIES = {
   guard: {
     name: 'Anchor',

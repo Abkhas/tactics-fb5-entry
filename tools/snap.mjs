@@ -64,7 +64,8 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url });
   await sleep(waitMs);
-  const shot = await send('Page.captureScreenshot', { format: 'png' });
+  const jpeg = /\.jpe?g$/i.test(out);
+  const shot = await send('Page.captureScreenshot', jpeg ? { format: 'jpeg', quality: 90 } : { format: 'png' });
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, Buffer.from(shot.data, 'base64'));
   console.log('saved', out);

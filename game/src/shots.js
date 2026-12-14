@@ -14,6 +14,11 @@ export function stageShot(scene, name, seed) {
     scene.mode = 'title';
     return;
   }
+  if (name === 'help') {
+    scene.mode = 'title';
+    scene.help = true;
+    return;
+  }
   const shore = name === 'lamp' ? 2 : name === 'tide' ? 1 : 0;
   scene.startCampaign(shore);
   const b = scene.battle;
@@ -71,6 +76,14 @@ export function stageShot(scene, name, seed) {
       if (targets.length > 0) scene.hover = { x: targets[0].x, y: targets[0].y };
     }
     step(scene, 0.5);
+    return;
+  }
+
+  if (name === 'end') {
+    step(scene, 0.6);
+    b.result = 'won';
+    scene.overlay = 'won';
+    step(scene, 0.4);
     return;
   }
 

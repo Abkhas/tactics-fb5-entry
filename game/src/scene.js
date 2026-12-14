@@ -1,15 +1,16 @@
 // The controller between the battle rules and the screen: what a click or a key means,
 // what is hovered, which ability is armed, the enemy phase's pacing, banners, effects and
 // the campaign's three shores. The renderer only draws what this scene exposes.
-import { VIEW, BOARD, TILE, ROWS, COLS } from './config.js';
+import { VIEW } from './config.js';
+import { screenToTile } from './board.js';
 import {
   createBattle, selectUnit, deselect, moveUnitTo, undoMove, attack, useAbility,
   basicTargets, abilityTargets, endCrewTurn, updateBattle, unitAt, moveRangeFor,
   attackScore, aliveUnits, tile, waitUnit,
 } from './battle.js';
 import { MAPS } from './maps.js';
-import { ABILITIES } from './units.js';
-import { drawBattle, drawTitle, drawHelp, abilityButtonRect } from './render.js';
+import { ABILITIES, CLASSES, CREW } from './units.js';
+import { drawBattle, drawCampaign, drawHelp, abilityButtonRect } from './render.js';
 import { createEffects, addEvent, updateEffects } from './effects.js';
 import { initAudio, play, toggleMute, isMuted } from './audio.js';
 import { loadProgress, saveProgress, clearProgress } from './save.js';
@@ -54,6 +55,28 @@ export function createScene(opts = {}) {
   };
 
   // ---- what the renderer reads ----
+
+  // Everything the campaign screen shows: the three shores with what is known of each,
+  // the four survivors and what can kill them, and the ledger of finished runs.
+  scene.campaignView = () => {
+    const saved = scene.saved;
+    const shore = saved?.shore ?? 0;
+    const ledger = saved?.ledger ?? [];
+    const entries = [
+      ...ledger.map((e) => ({ ...e, label: MAPS[e.shore]?.name ?? 'Unknown shore', cleared: !!e.won })),
+      ...(shore > 0 ? [{ shore, label: MAPS[shore].name, here: true, rounds: null }] : []),
+    ].slice(-5);
+    return {
+      time: scene.time,
+      muted: scene.muted,
+      help: scene.help,
+      shore,
+      entries,
+      won: ledger.filter((e) => e.won).length,
+      lost: ledger.filter((e) => !e.won).length,
+      survivors: CREW.map((key) => ({ key, cls: CLASSES[key], alive: true })),
+    };
+  };
 
   scene.view = () => {
     const b = scene.battle;
@@ -306,13 +329,16 @@ export function createScene(opts = {}) {
   };
 
   scene.advanceOverlay = () => {
+    const b = scene.battle;
+    const rounds = b ? Math.max(1, b.round) : 1;
     if (scene.overlay === 'won' && scene.campaign < MAPS.length - 1) {
       const next = scene.campaign + 1;
-      saveProgress(next);
+      saveProgress(next, { shore: scene.campaign, won: true, rounds });
       scene.startCampaign(next);
       return;
     }
-    if (scene.overlay === 'won') saveProgress(0);
+    if (scene.overlay === 'won') saveProgress(0, { shore: scene.campaign, won: true, rounds });
+    if (scene.overlay === 'lost') saveProgress(scene.campaign, { shore: scene.campaign, won: false, rounds });
     scene.toTitle();
   };
 
@@ -352,10 +378,7 @@ export function createScene(opts = {}) {
 
   scene.draw = (ctx) => {
     if (scene.mode === 'title') {
-      const shore = scene.saved?.shore ?? 0;
-      const prompt = scene.help ? null : shore > 0 ? `Click to continue at ${MAPS[shore].name}` : 'Click to begin';
-      const footer = shore > 0 ? 'Click or press Enter to continue   ·   R forgets the save   ·   H for how to play   ·   M to mute' : undefined;
-      drawTitle(ctx, scene.time, { prompt, footer });
+      drawCampaign(ctx, scene.campaignView());
       if (scene.help) drawHelp(ctx);
       return;
     }
@@ -363,13 +386,6 @@ export function createScene(opts = {}) {
   };
 
   return scene;
-}
-
-export function screenToTile(px, py) {
-  const x = Math.floor((px - BOARD.x) / TILE);
-  const y = Math.floor((py - BOARD.y) / TILE);
-  if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return null;
-  return { x, y };
 }
 
 // A small bridge to the pure combat maths, kept out of the imports above so the module

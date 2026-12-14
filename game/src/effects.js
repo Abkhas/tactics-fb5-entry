@@ -1,15 +1,16 @@
 // Short-lived visual events (floating damage, splashes, rings, sparks, shake) and their
 // update. The battle emits events; the scene feeds them here; the renderer draws what is
 // left. Nothing here changes the battle.
-import { TILE, BOARD } from './config.js';
+import { tileCenter } from './board.js';
 
 export function createEffects() {
   return { items: [], shake: 0, flash: 0, time: 0 };
 }
 
 export function addEvent(fx, event) {
-  const px = BOARD.x + event.x * TILE + TILE / 2;
-  const py = BOARD.y + event.y * TILE + TILE / 2;
+  const at = tileCenter(event.x, event.y);
+  const px = at.x;
+  const py = at.y;
   switch (event.t) {
     case 'hit':
       fx.items.push({ kind: 'number', text: `-${event.amount}`, x: px, y: py - 10, life: 0.9, max: 0.9, color: event.crit ? '#ffd166' : '#ff8f8f', size: event.crit ? 30 : 23 });
@@ -61,5 +62,6 @@ export function updateEffects(fx, dt) {
 
 /** A one-off spark at a tile, for the shot scenes and the attack swoosh. */
 export function spark(fx, x, y, color) {
-  fx.items.push({ kind: 'burst', x: BOARD.x + x * TILE + TILE / 2, y: BOARD.y + y * TILE + TILE / 2, life: 0.3, max: 0.3, color });
+  const at = tileCenter(x, y);
+  fx.items.push({ kind: 'burst', x: at.x, y: at.y, life: 0.3, max: 0.3, color });
 }

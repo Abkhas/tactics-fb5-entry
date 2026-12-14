@@ -18,7 +18,10 @@ The game is plain static files under `game/`, with no build step. Serve the fold
 node serve.ts
 ```
 
-Then open <http://localhost:8080>.
+Then open <http://localhost:8080>. The first screen is the campaign: the three shores, the
+four survivors, and a ledger of every run that ended. The board is isometric; a footer lists
+your orders with their prices, and hovering a foe shows a HIT card with the odds, the damage
+and whether the blow kills.
 
 Controls: mouse for everything, plus Enter (confirm), Esc or right-click (back),
 Tab (next crew member), 1-4 (abilities), E (end turn), H (help), M (mute), R (restart).

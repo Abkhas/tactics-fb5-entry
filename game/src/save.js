@@ -1,5 +1,6 @@
-// The campaign's one small memory: which shore you reached, kept in local storage. The
-// game never needs it to run; it only lets "continue" mean something on the title.
+// The campaign's small memory: which shore you reached and a ledger of the runs that got
+// you there, kept in local storage. The game never needs it to run; it only lets
+// "continue" and the title's ledger mean something.
 import { SAVE_KEY } from './config.js';
 
 export function loadProgress() {
@@ -8,6 +9,7 @@ export function loadProgress() {
     if (!raw) return null;
     const data = JSON.parse(raw);
     if (!data || typeof data.shore !== 'number') return null;
+    if (!Array.isArray(data.ledger)) data.ledger = [];
     return data;
   } catch {
     return null;
@@ -22,9 +24,16 @@ export function clearProgress() {
   }
 }
 
-export function saveProgress(shore) {
+/**
+ * Save the shore to continue from, and add one entry to the ledger when a run ends.
+ * `entry` is { shore, won, rounds }, or null for a plain checkpoint.
+ */
+export function saveProgress(shore, entry = null) {
+  const prev = loadProgress();
+  const ledger = prev?.ledger ?? [];
+  if (entry) ledger.push({ ...entry, at: Date.now() });
   try {
-    window.localStorage.setItem(SAVE_KEY, JSON.stringify({ shore, at: Date.now() }));
+    window.localStorage.setItem(SAVE_KEY, JSON.stringify({ shore, at: Date.now(), ledger: ledger.slice(-8) }));
   } catch {
     // Private mode or a full disk: the game plays the same, it just forgets.
   }
