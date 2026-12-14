@@ -2,11 +2,12 @@
 // then the drowned), movement, attacks, abilities, pushes, drowning, the rising tide and
 // the win or loss. It is pure state: it never touches the canvas. The renderer reads it,
 // the AI plans moves from it, and the shots play it forward.
-import { CLASSES, ABILITIES } from './units.js';
+import { CLASSES, ABILITIES, abilityByKey } from './units.js';
 import { MAPS } from './maps.js';
 import { TERRAIN, CHAR_TERRAIN, tileAt } from './terrain.js';
 import { movementRange, pathTo, key, dist, hasLineOfSight } from './grid.js';
 import { hitChance, damagePreview, roll, canStrike, findOpenTile, TIDE_STEP } from './combat.js';
+import { buildTide, tideChar, tideStage } from './tide.js';
 import { makeRng } from './rng.js';
 import { planEnemyTurn } from './ai.js';
 
@@ -33,6 +34,10 @@ function makeUnit(kind, team, x, y) {
     soaked: 0,
     clotted: 0,
     guard: 0,
+    ward: 0,
+    rooted: 0,
+    marked: 0,
+    blind: 0,
     cooldowns: {},
     idle: 0,
     alive: true,
@@ -43,8 +48,9 @@ function makeUnit(kind, team, x, y) {
   };
 }
 
-export function createBattle(index, seed = 1) {
+export function createBattle(index, seed = 1, roster = null) {
   const enc = MAPS[index];
+  const crew = roster ?? enc.player.map(([kind]) => kind);
   const state = {
     index,
     enc,
@@ -63,9 +69,11 @@ export function createBattle(index, seed = 1) {
     enemyQueue: [],
     wavesDone: [],
     tideRises: 0,
+    tide: buildTide(enc.rows),
+    tideReport: null,
     statistics: { rounds: 0, dealt: 0, taken: 0, lost: 0, kills: 0 },
   };
-  for (const [kind, x, y] of enc.player) state.units.push(makeUnit(kind, 'crew', x, y));
+  enc.player.forEach(([, x, y], n) => state.units.push(makeUnit(crew[n % crew.length], 'crew', x, y)));
   for (const [kind, x, y] of enc.foes) state.units.push(makeUnit(kind, 'foe', x, y));
   pushLog(state, `${enc.name}: ${enc.briefing}`, 'plain');
   return state;
@@ -95,7 +103,7 @@ function occupied(state) {
 }
 
 export function moveRangeFor(state, unit) {
-  if (!unit || !unit.alive) return new Map();
+  if (!unit || !unit.alive || unit.rooted > 0) return new Map();
   const occ = occupied(state);
   return movementRange(state.map, unit.x, unit.y, unit.move, (x, y) => occ(x, y) && !(x === unit.x && y === unit.y));
 }
@@ -126,7 +134,7 @@ export function beginCrewPhase(state) {
   }
   emit(state, { t: 'round', round: state.round });
   pushLog(state, `Round ${state.round}: your move.`, 'round');
-  if (state.round > 1 && state.round % TIDE_STEP === 0) riseTide(state);
+  if (state.round > 1) riseTide(state);
   spawnWaves(state);
   checkEnd(state);
 }
@@ -159,6 +167,7 @@ export function endRound(state) {
   for (const u of state.units) {
     for (const k of Object.keys(u.cooldowns)) u.cooldowns[k] = Math.max(0, u.cooldowns[k] - 1);
   }
+  for (const u of state.units) tickStatuses(state, u);
   state.statistics.rounds = state.round - 1;
   beginCrewPhase(state);
 }
@@ -249,7 +258,7 @@ export function basicTargets(state, unit) {
 
 export function abilityTargets(state, unit, abilityKey) {
   if (!unit) return [];
-  const ab = ABILITIES[abilityKey];
+  const ab = abilityByKey(abilityKey);
   if (!ab) return [];
   const out = [];
   if (ab.target === 'self') return [{ x: unit.x, y: unit.y }];
@@ -276,7 +285,7 @@ export function abilityTargets(state, unit, abilityKey) {
 // ---- attacks and abilities ----
 
 function strike(state, attacker, target, opts = {}) {
-  const { chance, reasons } = hitChance(attacker, target, state.map, opts);
+  const { chance, reasons } = hitChance(attacker, target, state.map, { ...opts, allies: state.units });
   const { dmg, parts } = damagePreview(attacker, target, state.map, opts);
   emit(state, { t: 'swing', from: { x: attacker.x, y: attacker.y }, to: { x: target.x, y: target.y }, color: attacker.cls.color, kind: opts.kind ?? 'melee' });
   const hit = roll(state.rng, chance);
@@ -328,7 +337,7 @@ export function attack(state, attacker, targetId) {
 }
 
 export function useAbility(state, unit, abilityKey, x, y) {
-  const ab = ABILITIES[abilityKey];
+  const ab = abilityByKey(abilityKey);
   if (!ab) return null;
   if ((unit.cooldowns[abilityKey] ?? 0) > 0) return null;
   const targets = abilityTargets(state, unit, abilityKey);
@@ -444,6 +453,7 @@ export function useAbility(state, unit, abilityKey, x, y) {
       }
       break;
     default:
+      applyFx(state, unit, ab, x, y);
       break;
   }
   if (ab.cd) unit.cooldowns[abilityKey] = ab.cd;
@@ -502,29 +512,157 @@ export function tickStatuses(state, unit) {
   if (unit.soaked > 0) unit.soaked -= 1;
   if (unit.clotted > 0) unit.clotted -= 1;
   if (unit.guard > 0) unit.guard -= 1;
+  if (unit.ward > 0) unit.ward -= 1;
+  if (unit.rooted > 0) unit.rooted -= 1;
+  if (unit.marked > 0) unit.marked -= 1;
+  if (unit.blind > 0) unit.blind -= 1;
+}
+
+function healUnit(state, unit, n) {
+  const amt = Math.min(n, unit.maxHp - unit.hp);
+  if (amt <= 0) return;
+  unit.hp += amt;
+  emit(state, { t: 'heal', x: unit.x, y: unit.y, amount: amt });
+}
+
+function markStatus(unit, key, n) {
+  unit[key] = Math.max(unit[key] ?? 0, n);
+}
+
+/**
+ * The generic ability runner: an ability's fx list, applied in order. One code path for the
+ * fifty-one data-driven skills, so a new skill is a new entry in units.js, not new code.
+ */
+function applyFx(state, unit, ab, x, y) {
+  const target = unitAt(state, x, y);
+  const foes = unit.team === 'crew' ? 'foe' : 'crew';
+  const friends = unit.team;
+  for (const fx of ab.fx ?? []) {
+    switch (fx.kind) {
+      case 'strike': {
+        if (fx.radius) {
+          for (const f of aliveUnits(state, foes)) {
+            if (dist(f.x, f.y, x, y) <= fx.radius) strike(state, unit, f, { kind: 'bolt', mult: fx.mult ?? 1, soak: fx.soak, clot: fx.clot });
+          }
+        } else if (target && target.team === foes) {
+          strike(state, unit, target, { kind: ab.range >= 2 ? 'bolt' : 'melee', mult: fx.mult ?? 1, flat: fx.flat ?? 0, soak: fx.soak, clot: fx.clot });
+          if (target.alive && fx.push) pushUnit(state, target, Math.sign(target.x - unit.x) || 1, Math.sign(target.y - unit.y));
+        }
+        break;
+      }
+      case 'heal': {
+        if (fx.radius) {
+          for (const a of aliveUnits(state, friends)) if (dist(a.x, a.y, x, y) <= fx.radius) healUnit(state, a, fx.n);
+        } else if (target && target.team === friends) healUnit(state, target, fx.n);
+        break;
+      }
+      case 'guard':
+        if (target) markStatus(target, 'guard', fx.n);
+        break;
+      case 'ward':
+        if (target) markStatus(target, 'ward', fx.n);
+        break;
+      case 'root': {
+        if (fx.radius) {
+          for (const f of aliveUnits(state, foes)) if (dist(f.x, f.y, x, y) <= fx.radius) markStatus(f, 'rooted', fx.n);
+        } else if (target && target.team === foes) markStatus(target, 'rooted', fx.n);
+        break;
+      }
+      case 'mark': {
+        if (fx.radius) {
+          for (const f of aliveUnits(state, foes)) if (dist(f.x, f.y, x, y) <= fx.radius) markStatus(f, 'marked', fx.n);
+        } else if (target && target.team === foes) markStatus(target, 'marked', fx.n);
+        break;
+      }
+      case 'blind': {
+        if (fx.radius) {
+          for (const f of aliveUnits(state, foes)) if (dist(f.x, f.y, x, y) <= fx.radius) markStatus(f, 'blind', fx.n);
+        } else if (target && target.team === foes) markStatus(target, 'blind', fx.n);
+        break;
+      }
+      case 'soak':
+        for (const f of aliveUnits(state, foes)) if (dist(f.x, f.y, x, y) <= (fx.radius ?? 0)) markStatus(f, 'soaked', fx.n);
+        break;
+      case 'cleanse':
+        if (target) {
+          target.soaked = 0;
+          target.clotted = 0;
+          target.marked = 0;
+          target.blind = 0;
+          target.rooted = 0;
+        }
+        break;
+      case 'push':
+        if (target) pushUnit(state, target, Math.sign(target.x - unit.x) || 1, Math.sign(target.y - unit.y));
+        break;
+      case 'pull': {
+        if (!target) break;
+        const dx = Math.sign(unit.x - target.x);
+        const dy = Math.sign(unit.y - target.y);
+        for (let i = 0; i < (fx.n ?? 1); i += 1) {
+          const nx = target.x + dx;
+          const ny = target.y + dy;
+          if (unitAt(state, nx, ny)) break;
+          const t0 = tileAt(state.map, nx, ny);
+          if (!t0 || !t0.passable) break;
+          emit(state, { t: 'push', from: { x: target.x, y: target.y }, to: { x: nx, y: ny } });
+          target.x = nx;
+          target.y = ny;
+        }
+        break;
+      }
+      case 'blink': {
+        const t0 = tileAt(state.map, x, y);
+        if (!t0 || !t0.passable || unitAt(state, x, y) || (x === unit.x && y === unit.y)) break;
+        const from = { x: unit.x, y: unit.y };
+        emit(state, { t: 'walk', from, to: { x, y }, path: [], unitId: unit.id });
+        unit.x = x;
+        unit.y = y;
+        unit.facing = x >= from.x ? 1 : -1;
+        if (t0.wet) unit.soaked = Math.max(unit.soaked, 2);
+        if (fx.ward) markStatus(unit, 'ward', fx.ward);
+        break;
+      }
+      default:
+        break;
+    }
+  }
 }
 
 // ---- tide and waves ----
 
 export const TIDE_MAX_RISES = 3;
 
+/**
+ * One round of tide: the sea's front moves one ring, so every wet tile at that ring steps
+ * wet -> shallows -> deep. The map is rebuilt from the encounter's own rows plus the
+ * round number, so the arithmetic is exact and the panel can show it. Units in the way
+ * are soaked, washed uphill, or drowned.
+ */
 export function riseTide(state) {
-  if (state.tideRises >= TIDE_MAX_RISES) return;
   state.tideRises += 1;
-  let changed = 0;
+  const report = { round: state.round, toWet: 0, toShallow: 0, toDeep: 0, deep: 0, total: 0, front: 0 };
   for (let y = 0; y < state.map.rows.length; y += 1) {
     for (let x = 0; x < state.map.rows[0].length; x += 1) {
-      const ch = state.map.rows[y][x];
-      if (ch === '"') {
-        state.map.rows[y][x] = '~';
-        changed += 1;
-      } else if (ch === '~') {
-        state.map.rows[y][x] = '=';
-        changed += 1;
-      }
+      const orig = state.enc.rows[y][x];
+      const next = tideChar(state.tide, orig, x, y, state.round);
+      const now = state.map.rows[y][x];
+      if (next === now) continue;
+      state.map.rows[y][x] = next;
+      if (next === '=') report.toDeep += 1;
+      else if (next === '~') report.toShallow += 1;
+      else if (next === ',') report.toWet += 1;
     }
   }
-  if (changed > 0) pushLog(state, state.tideRises >= TIDE_MAX_RISES ? 'The tide is full: the sea holds its line.' : 'The tide rises: the sea takes another step.', 'round');
+  for (const row of state.map.rows) for (const ch of row) if (ch === '=') report.deep += 1;
+  report.total = state.tide.ring.size;
+  report.front = Math.min(state.tide.maxRing, state.round - 1);
+  state.tideReport = report;
+  const changed = report.toWet + report.toShallow + report.toDeep;
+  if (changed > 0) {
+    const full = state.round - 1 > state.tide.maxRing;
+    pushLog(state, full ? 'The tide is full: the sea holds its line.' : `The tide: ring ${report.front} takes ${changed} tiles (${report.toWet} wet, ${report.toShallow} shallows, ${report.toDeep} deep).`, 'round');
+  }
   emit(state, { t: 'tide' });
   for (const unit of aliveUnits(state)) {
     const t0 = tileAt(state.map, unit.x, unit.y);
@@ -649,11 +787,34 @@ function runPlan(state, foe, plan) {
   if (state.phase === 'foe') foe.spent = true;
 }
 
+// ---- the champion's next move, shown to the player before it happens ----
+
+export function bossTelegraph(state) {
+  const bosses = state.units.filter((u) => u.alive && u.team === 'foe' && u.cls.role === 'Champion');
+  if (bosses.length === 0) return null;
+  const distance = (u) => Math.min(...state.units.filter((c) => c.alive && c.team === 'crew').map((c) => Math.abs(c.x - u.x) + Math.abs(c.y - u.y)), 99);
+  const boss = bosses.sort((a, b) => distance(a) - distance(b))[0];
+  const plan = planEnemyTurn(state, boss);
+  const act = plan?.action;
+  const ab = act?.kind === 'ability' ? abilityByKey(act.key) : null;
+  const spot = act && act.x !== undefined ? act : null;
+  const victim = act ? state.units.find((u) => u.alive && u.team === 'crew' && ((act.targetId && u.id === act.targetId) || (spot && u.x === spot.x && u.y === spot.y))) : null;
+  return {
+    name: boss.cls.name,
+    kind: boss.kind,
+    color: boss.cls.color,
+    ability: ab ? ab.name : 'Strike',
+    target: victim ? victim.cls.name : null,
+    x: spot ? spot.x : victim?.x ?? null,
+    y: spot ? spot.y : victim?.y ?? null,
+  };
+}
+
 // ---- helpers for the AI ----
 
 export function attackScore(state, attacker, target) {
   if (!target) return -Infinity;
-  const { chance } = hitChance(attacker, target, state.map, {});
+  const { chance } = hitChance(attacker, target, state.map, { allies: state.units });
   const { dmg } = damagePreview(attacker, target, state.map, {});
   const kill = target.hp <= dmg ? 18 : 0;
   return chance * 0.4 + dmg * 1.4 + kill - target.hp * 0.25 + (target.team === 'crew' ? 0 : -4);

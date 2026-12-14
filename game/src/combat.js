@@ -7,12 +7,22 @@ import { dist, hasLineOfSight, isAdjacent } from './grid.js';
 
 export const TIDE_STEP = 4;
 
+/** Is another ally of the attacker standing beside the target? That is a flank. */
+export function isFlanked(unit, target, allies) {
+  if (!allies) return false;
+  return allies.some((a) => a.alive && a.id !== unit.id && a.team === unit.team && isAdjacent(a.x, a.y, target.x, target.y));
+}
+
 /** The little list of reasons behind a hit chance, for the tooltip and the preview. */
 export function hitChance(unit, target, map, opts = {}) {
-  const base = 90;
+  const base = 80;
   const reasons = [{ label: 'Base', value: base }];
   let chance = base;
   const from = opts.from ?? unit;
+  if (isFlanked(unit, target, opts.allies)) {
+    chance += 10;
+    reasons.push({ label: 'Flank', value: 10 });
+  }
   const line = coverOnLine(map, from.x, from.y, target.x, target.y);
   if (line > 0) {
     const pen = Math.min(40, line * 10);
@@ -36,6 +46,14 @@ export function hitChance(unit, target, map, opts = {}) {
     chance -= 10;
     reasons.push({ label: 'Clotted', value: -10 });
   }
+  if (target.marked) {
+    chance += 10;
+    reasons.push({ label: 'Marked', value: 10 });
+  }
+  if (unit.blind) {
+    chance -= 20;
+    reasons.push({ label: 'Blinded', value: -20 });
+  }
   if (dist(from.x, from.y, target.x, target.y) >= 3) {
     chance -= 10;
     reasons.push({ label: 'Range', value: -10 });
@@ -43,6 +61,10 @@ export function hitChance(unit, target, map, opts = {}) {
   if (opts.bonus) {
     chance += opts.bonus;
     reasons.push({ label: opts.bonusLabel ?? 'Marked', value: opts.bonus });
+  }
+  if (opts.pen) {
+    chance -= opts.pen;
+    reasons.push({ label: opts.penLabel ?? 'Weighed', value: -opts.pen });
   }
   return { chance: Math.max(5, Math.min(100, chance)), reasons };
 }
@@ -63,6 +85,11 @@ export function damagePreview(unit, target, map, opts = {}) {
   if (target.soaked) {
     dmg += 3;
     parts.push({ label: 'Soaked', value: 3 });
+  }
+  if (target.ward) {
+    const off = Math.min(dmg - 1, target.ward);
+    dmg -= off;
+    parts.push({ label: 'Ward', value: -off });
   }
   if (opts.mult) {
     dmg = Math.round(dmg * opts.mult);

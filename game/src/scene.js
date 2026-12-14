@@ -6,11 +6,11 @@ import { screenToTile } from './board.js';
 import {
   createBattle, selectUnit, deselect, moveUnitTo, undoMove, attack, useAbility,
   basicTargets, abilityTargets, endCrewTurn, updateBattle, unitAt, moveRangeFor,
-  attackScore, aliveUnits, tile, waitUnit,
+  attackScore, aliveUnits, tile, waitUnit, bossTelegraph,
 } from './battle.js';
-import { MAPS } from './maps.js';
-import { ABILITIES, CLASSES, CREW } from './units.js';
-import { drawBattle, drawCampaign, drawHelp, abilityButtonRect } from './render.js';
+import { MAPS, SHORES } from './maps.js';
+import { ABILITIES, CLASSES, CREW, CREW_ORDER } from './units.js';
+import { drawBattle, drawCampaign, drawHelp, abilityButtonRect, campRects } from './render.js';
 import { createEffects, addEvent, updateEffects } from './effects.js';
 import { initAudio, play, toggleMute, isMuted } from './audio.js';
 import { loadProgress, saveProgress, clearProgress } from './save.js';
@@ -35,9 +35,11 @@ export function createScene(opts = {}) {
     onWin: null,
   };
 
+  const roster = () => scene.saved?.roster ?? CREW;
+
   scene.startCampaign = (index = 0) => {
     scene.campaign = index;
-    scene.battle = createBattle(index, scene.seed);
+    scene.battle = createBattle(index, scene.seed, roster());
     scene.mode = 'battle';
     scene.overlay = null;
     scene.ability = null;
@@ -64,7 +66,7 @@ export function createScene(opts = {}) {
     const ledger = saved?.ledger ?? [];
     const entries = [
       ...ledger.map((e) => ({ ...e, label: MAPS[e.shore]?.name ?? 'Unknown shore', cleared: !!e.won })),
-      ...(shore > 0 ? [{ shore, label: MAPS[shore].name, here: true, rounds: null }] : []),
+      ...(shore > 0 ? [{ shore, label: MAPS[shore]?.name ?? 'The coast', here: true, rounds: null }] : []),
     ].slice(-5);
     return {
       time: scene.time,
@@ -74,8 +76,25 @@ export function createScene(opts = {}) {
       entries,
       won: ledger.filter((e) => e.won).length,
       lost: ledger.filter((e) => !e.won).length,
-      survivors: CREW.map((key) => ({ key, cls: CLASSES[key], alive: true })),
+      shores: SHORES.map((s2, i) => ({
+        ...s2,
+        index: i,
+        cleared: Math.min(8, Math.max(0, shore - i * 8)),
+        active: Math.floor(shore / 8) === i,
+        current: shore >= i * 8 && shore < i * 8 + 8 ? MAPS[shore].name : null,
+      })),
+      roster: roster().map((key, slot) => ({ slot, key, cls: CLASSES[key], alive: true })),
+      allClasses: CREW_ORDER.map((key) => ({ key, cls: CLASSES[key] })),
     };
+  };
+
+  /** The camp: click a card to cycle that slot through the fourteen who survived. */
+  scene.cycleSlot = (slot) => {
+    const next = [...roster()];
+    const at = CREW_ORDER.indexOf(next[slot]);
+    next[slot] = CREW_ORDER[(at + 1) % CREW_ORDER.length];
+    scene.saved = { ...(scene.saved ?? { shore: 0, ledger: [] }), roster: next };
+    saveProgress(scene.saved.shore ?? 0, null, next);
   };
 
   scene.view = () => {
@@ -98,6 +117,7 @@ export function createScene(opts = {}) {
       hints: scene.hints,
       activeFoe: b.phase === 'foe' ? b.enemyQueue[0] ?? null : null,
       hasNext: scene.campaign < MAPS.length - 1,
+      telegraph: bossTelegraph(b),
     };
     if (sel && !sel.spent && b.phase === 'crew') {
       if (scene.ability) {
@@ -135,6 +155,12 @@ export function createScene(opts = {}) {
       return;
     }
     if (scene.mode === 'title') {
+      const camp = campCardAt(px, py, scene.campaignView());
+      if (camp !== null) {
+        scene.cycleSlot(camp);
+        play('select');
+        return;
+      }
       scene.startCampaign(scene.saved?.shore ?? 0);
       return;
     }
@@ -331,16 +357,24 @@ export function createScene(opts = {}) {
   scene.advanceOverlay = () => {
     const b = scene.battle;
     const rounds = b ? Math.max(1, b.round) : 1;
+    const crew = roster();
     if (scene.overlay === 'won' && scene.campaign < MAPS.length - 1) {
       const next = scene.campaign + 1;
-      saveProgress(next, { shore: scene.campaign, won: true, rounds });
+      saveProgress(next, { shore: scene.campaign, won: true, rounds }, crew);
       scene.startCampaign(next);
       return;
     }
-    if (scene.overlay === 'won') saveProgress(0, { shore: scene.campaign, won: true, rounds });
-    if (scene.overlay === 'lost') saveProgress(scene.campaign, { shore: scene.campaign, won: false, rounds });
+    if (scene.overlay === 'won') saveProgress(0, { shore: scene.campaign, won: true, rounds }, crew);
+    if (scene.overlay === 'lost') saveProgress(scene.campaign, { shore: scene.campaign, won: false, rounds }, crew);
     scene.toTitle();
   };
+
+  function campCardAt(px, py, view) {
+    for (const card of campRects(view)) {
+      if (px >= card.x && px <= card.x + card.w && py >= card.y && py <= card.y + card.h) return card.slot;
+    }
+    return null;
+  }
 
   // ---- per-frame ----
 
@@ -393,7 +427,7 @@ export function createScene(opts = {}) {
 import { hitChance as combatHitChance, damagePreview as combatDamage } from './combat.js';
 
 function computePreview(sel, target, b) {
-  const { chance, reasons } = combatHitChance(sel, target, b.map, {});
+  const { chance, reasons } = combatHitChance(sel, target, b.map, { allies: b.units });
   const { dmg, parts } = combatDamage(sel, target, b.map, {});
   return { chance, reasons, dmg, parts };
 }

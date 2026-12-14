@@ -10,6 +10,7 @@ import { dist } from './grid.js';
 import { ABILITIES } from './units.js';
 import { tileCenter, tilePath, tileCorners, depthOrder } from './board.js';
 import { MAPS } from './maps.js';
+import { SCALE } from './scale.js';
 
 // Units stand big on the small diamonds: the board reads at a glance from the back of a room.
 const UNIT_SCALE = 1.85;
@@ -615,11 +616,45 @@ export function drawUnit(ctx, unit, time, opts = {}) {
     ctx.lineTo(0, -26);
     ctx.lineTo(14, -18);
     ctx.stroke();
+  } else {
+    // Any other champion keeps her shape: a hooded tall figure with a crown of the sea,
+    // the class colour in the crown, so all ten read as one family and none is invisible.
+    ctx.fillStyle = deep;
+    ctx.beginPath();
+    ctx.moveTo(-11, 20);
+    ctx.lineTo(-7, -12);
+    ctx.lineTo(7, -12);
+    ctx.lineTo(11, 20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = main;
+    ctx.beginPath();
+    ctx.moveTo(-9, 16);
+    ctx.quadraticCurveTo(0, -22, 9, 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = soft;
+    ctx.beginPath();
+    ctx.arc(0, -10, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = main;
+    ctx.lineWidth = 2;
+    for (let i = -1; i <= 1; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(i * 7, -14);
+      ctx.lineTo(i * 9, -24 - Math.abs(i) * 3);
+      ctx.stroke();
+    }
+    ctx.fillStyle = deep;
+    ctx.beginPath();
+    ctx.arc(-2, -9, 1.4, 0, Math.PI * 2);
+    ctx.arc(3, -9, 1.4, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   // Status marks ride above the head, unmirrored.
   ctx.restore();
-  const markY = py - 52 * s + bob * s;
+  const markY = py - 43 * s + bob * s;
   if (unit.soaked > 0) {
     ctx.fillStyle = '#7fd0ff';
     ctx.beginPath();
@@ -645,12 +680,43 @@ export function drawUnit(ctx, unit, time, opts = {}) {
     ctx.arc(px + 18, markY - 2, 4, 0, Math.PI * 2);
     ctx.fill();
   }
+  // The newer states own small marks too: a ward ring, a root, a mark, a blindfold.
+  if (unit.ward > 0) {
+    ctx.strokeStyle = '#9fe8ff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(px - 20, markY - 1, 5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (unit.rooted > 0) {
+    ctx.strokeStyle = '#c8a06a';
+    ctx.lineWidth = 2;
+    for (let i = -1; i <= 1; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(px + i * 5, markY + 8);
+      ctx.lineTo(px + i * 7, markY + 2);
+      ctx.stroke();
+    }
+  }
+  if (unit.marked > 0) {
+    ctx.strokeStyle = '#ff8080';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(px, markY - 8, 4, 0, Math.PI * 2);
+    ctx.moveTo(px - 3, markY - 8);
+    ctx.lineTo(px + 3, markY - 8);
+    ctx.stroke();
+  }
+  if (unit.blind > 0) {
+    ctx.fillStyle = '#9a86c9';
+    ctx.fillRect(px - 26, markY - 3, 10, 3);
+  }
 }
 
 function drawHpBar(ctx, unit) {
   if (!unit.alive) return;
   const c = tileCenter(unit.x, unit.y);
-  const py = c.y + 8 - 62 * UNIT_SCALE;
+  const py = c.y + 8 - 56 * UNIT_SCALE;
   const w = 36;
   const ratio = Math.max(0, unit.hp / unit.maxHp);
   ctx.fillStyle = 'rgba(4,12,18,0.7)';
@@ -719,6 +785,44 @@ function drawMarks(ctx, state, view) {
       ctx.lineWidth = 2;
       ctx.stroke();
     }
+  }
+  // The champion's next move, telegraphed on the ground before she makes it.
+  const tel = view.telegraph;
+  if (tel && state.phase === 'crew' && !state.result) {
+    const pulse = 0.55 + Math.sin(time * 4) * 0.25;
+    if (tel.x !== null && tel.y !== null) {
+      tilePath(ctx, tel.x, tel.y, 1);
+      ctx.fillStyle = `rgba(255,110,110,${0.12 + pulse * 0.12})`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255,140,140,${pulse})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // The ability name sits inside the diamond, never under the banner.
+      const c = tileCenter(tel.x, tel.y);
+      const label = tel.ability.toUpperCase();
+      ctx.save();
+      ctx.font = `700 9px ${FONTS.ui}`;
+      const tw = ctx.measureText(label).width;
+      ctx.restore();
+      // At the front corner of the diamond, below the feet of whoever stands there.
+      ctx.fillStyle = 'rgba(20,6,10,0.82)';
+      roundRect(ctx, c.x - tw / 2 - 6, c.y + 15, tw + 12, 15, 4);
+      ctx.fill();
+      text(ctx, label, c.x, c.y + 26, 9, '#ffb3b3', { align: 'center', weight: 700 });
+    }
+    // A short banner under the top bar: who, what, and at whom.
+    const bx = BOARD.x + 8;
+    const by = BOARD.y + 6;
+    const bw = 330;
+    ctx.fillStyle = 'rgba(40,12,20,0.96)';
+    roundRect(ctx, bx, by, bw, 24, 5);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,110,110,0.5)';
+    ctx.stroke();
+    text(ctx, `${tel.name} · ${tel.ability}`, bx + 10, by + 16, 12, '#ffd6d6', { weight: 600 });
+    if (tel.target) text(ctx, `→ ${tel.target}`, bx + bw - 10, by + 16, 12, '#ff9e9e', { align: 'right', weight: 700 });
   }
 }
 
@@ -841,13 +945,14 @@ function drawTopbar(ctx, state, view) {
   const phase = state.result ? (state.result === 'won' ? 'CLEARED' : 'LOST') : state.phase === 'crew' ? 'YOUR MOVE' : 'THE DROWNED MOVE';
   const phaseColor = state.result ? (state.result === 'won' ? C.gold : C.bad) : state.phase === 'crew' ? C.gold : C.foe;
   text(ctx, phase, mid, 56, 24, phaseColor, { align: 'center', weight: 700, font: FONTS.display });
-  // The tide in the top bar too: pips to the next rise.
-  const untilTide = 4 - ((state.round - 1) % 4);
-  text(ctx, `TIDE IN ${untilTide}`, VIEW.w - 118, 46, 12, C.waterHi, { align: 'right', weight: 600 });
-  for (let i = 0; i < 4; i += 1) {
-    ctx.fillStyle = i < untilTide ? C.waterHi : C.line;
+  // The tide in the top bar too: the ring the sea's front is on, and its three stages.
+  const front = Math.min(state.tide?.maxRing ?? 0, state.round - 1);
+  text(ctx, `TIDE RING ${front}/${state.tide?.maxRing ?? 0}`, VIEW.w - 118, 46, 12, C.waterHi, { align: 'right', weight: 600 });
+  const stage = Math.max(0, Math.min(3, state.round - 1 - front + 1));
+  for (let i = 0; i < 3; i += 1) {
+    ctx.fillStyle = i < stage ? C.waterHi : C.line;
     ctx.beginPath();
-    ctx.arc(VIEW.w - 108 + i * 12, 42, 3.5, 0, Math.PI * 2);
+    ctx.arc(VIEW.w - 96 + i * 12, 42, 3.5, 0, Math.PI * 2);
     ctx.fill();
   }
   text(ctx, view.muted ? 'M · sound off' : 'M · sound', VIEW.w - 24, 62, 10, C.faint, { align: 'right' });
@@ -872,17 +977,19 @@ function drawPanel(ctx, state, view) {
   roundRect(ctx, x + 14, cy, PANEL.w - 28, 54, 6);
   ctx.fill();
   text(ctx, 'THE TIDE', x + 26, cy + 17, 10, C.dim, { weight: 700 });
-  const untilTide = 4 - ((state.round - 1) % 4);
+  const maxRing = state.tide?.maxRing ?? 0;
+  const front = Math.min(maxRing, state.round - 1);
   const deep = state.map.rows.flat().filter((c) => c === '=').length;
-  const shallow = state.map.rows.flat().filter((c) => c === '~').length;
-  text(ctx, `${deep} sea · ${shallow} shelves`, x + PANEL.w - 26, cy + 17, 10, C.faint, { align: 'right' });
-  // A little waterline: how far the sea has climbed.
+  text(ctx, `ring ${front} of ${maxRing} · ${deep} deep`, x + PANEL.w - 26, cy + 17, 10, C.faint, { align: 'right' });
+  // A little waterline: how far the sea has climbed, one notch per ring.
   ctx.fillStyle = C.waterDeep;
   ctx.fillRect(x + 26, cy + 25, PANEL.w - 52, 4);
   ctx.fillStyle = C.waterHi;
-  const frac = Math.min(1, (state.round - 1) / 12);
-  ctx.fillRect(x + 26, cy + 25, (PANEL.w - 52) * (0.25 + frac * 0.75), 4);
-  text(ctx, `rises in ${untilTide} round${untilTide === 1 ? '' : 's'}`, x + 26, cy + 46, 12, C.waterHi, { weight: 600 });
+  const frac = maxRing > 0 ? Math.min(1, front / maxRing) : 0;
+  ctx.fillRect(x + 26, cy + 25, (PANEL.w - 52) * Math.max(0.06, frac), 4);
+  const rep = state.tideReport;
+  text(ctx, rep ? `+${rep.toWet} wet · +${rep.toShallow} shelves · +${rep.toDeep} deep` : 'the sea holds its breath', x + 26, cy + 44, 11, C.waterHi, { weight: 600 });
+  text(ctx, 'a ring every round · raised ground stays dry', x + 26, cy + 58, 9, C.faint);
   cy += 70;
 
   const sel = state.units.find((u) => u.id === state.selected);
@@ -899,12 +1006,12 @@ function drawPanel(ctx, state, view) {
     if (view.preview) {
       const p = view.preview;
       const left = Math.max(0, p.target.hp - p.dmg);
-      ry += 90;
+      ry += 96;
       text(ctx, 'ON TARGET', x + 18, ry, 10, C.faint, { weight: 700 });
-      text(ctx, p.target.cls.name, x + 18, ry + 20, 18, C.text, { weight: 700 });
-      text(ctx, `HIT ${p.chance}%`, x + 18, ry + 42, 14, p.chance >= 60 ? C.good : C.warn, { weight: 600, font: FONTS.mono });
-      text(ctx, `DMG ${p.dmg}`, x + 118, ry + 42, 14, C.text, { weight: 600, font: FONTS.mono });
-      text(ctx, left <= 0 ? 'KILL' : `${left} left`, x + PANEL.w - 32, ry + 42, 14, left <= 0 ? C.good : C.dim, { align: 'right', weight: 700 });
+      text(ctx, p.target.cls.name, x + 18, ry + 18, 18, C.text, { weight: 700 });
+      text(ctx, `HIT ${p.chance}%`, x + 18, ry + 36, 14, p.chance >= 60 ? C.good : C.warn, { weight: 600, font: FONTS.mono });
+      text(ctx, `DMG ${p.dmg}`, x + 118, ry + 36, 14, C.text, { weight: 600, font: FONTS.mono });
+      text(ctx, left <= 0 ? 'KILL' : `${left} left`, x + PANEL.w - 32, ry + 36, 14, left <= 0 ? C.good : C.dim, { align: 'right', weight: 700 });
     }
   } else {
     // Force summary, both sides.
@@ -929,7 +1036,7 @@ function drawPanel(ctx, state, view) {
   }
 
   // Log: short lines only, wrapped to the panel, newest four kept.
-  const logY = y + PANEL.h - 92;
+  const logY = y + PANEL.h - 74;
   ctx.strokeStyle = C.lineSoft;
   ctx.beginPath();
   ctx.moveTo(x + 16, logY - 8);
@@ -941,7 +1048,7 @@ function drawPanel(ctx, state, view) {
     const pieces = wrap(ctx, line.text, PANEL.w - 62, 10.5);
     pieces.forEach((piece, i) => lines.push({ text: i === 0 ? `R${line.round}  ${piece}` : `      ${piece}`, tone, first: i === 0 }));
   }
-  lines.slice(-3).forEach((line, i) => {
+  lines.slice(-2).forEach((line, i) => {
     text(ctx, line.text, x + 18, logY + 12 + i * 17, 10.5, line.tone, { alpha: line.first ? 1 : 0.75 });
   });
 }
@@ -1001,17 +1108,18 @@ function drawUnitInRect(ctx, unit, cx, cy, scale, time) {
 }
 
 // The clickable rectangle of ability button i, shared with the scene so a click lands
-// where the button is drawn. The unit card always starts this far below the panel top.
-export const CARD_Y = PANEL.y + 134;
+// where the button is drawn. Four abilities sit in a 2x2 grid inside the unit card.
+export const CARD_Y = PANEL.y + 138;
+const AB_W = (PANEL.w - 28 - 24 - 10) / 2;
 
 export function abilityButtonRect(i) {
-  return { x: PANEL.x + 26, y: CARD_Y + 92 + i * 30, w: PANEL.w - 28 - 24, h: 24 };
+  return { x: PANEL.x + 26 + (i % 2) * (AB_W + 10), y: CARD_Y + 90 + Math.floor(i / 2) * 28, w: AB_W, h: 24 };
 }
 
 function drawUnitCard(ctx, unit, x, y, view, state) {
   const w = PANEL.w - 28;
   ctx.fillStyle = C.panelHi;
-  roundRect(ctx, x + 14, y, w, 190, 6);
+  roundRect(ctx, x + 14, y, w, 150, 6);
   ctx.fill();
   ctx.strokeStyle = unit.team === 'crew' ? 'rgba(242,193,78,0.35)' : 'rgba(192,123,255,0.35)';
   ctx.stroke();
@@ -1043,6 +1151,10 @@ function drawUnitCard(ctx, unit, x, y, view, state) {
   if (unit.soaked > 0) statuses.push({ label: `soaked ${unit.soaked}`, color: '#7fd0ff' });
   if (unit.guard > 0) statuses.push({ label: `braced ${unit.guard}`, color: C.gold });
   if (unit.clotted > 0) statuses.push({ label: `clotted ${unit.clotted}`, color: '#c9b1ff' });
+  if (unit.ward > 0) statuses.push({ label: `ward ${unit.ward}`, color: '#9fe8ff' });
+  if (unit.rooted > 0) statuses.push({ label: `rooted ${unit.rooted}`, color: '#c8a06a' });
+  if (unit.marked > 0) statuses.push({ label: `marked ${unit.marked}`, color: '#ff8080' });
+  if (unit.blind > 0) statuses.push({ label: `blind ${unit.blind}`, color: '#9a86c9' });
   let rx = x + w - 14;
   for (let i = statuses.length - 1; i >= 0; i -= 1) {
     const s = statuses[i];
@@ -1065,18 +1177,28 @@ function drawUnitCard(ctx, unit, x, y, view, state) {
     ctx.fill();
     ctx.strokeStyle = active ? C.gold : C.line;
     ctx.stroke();
-    text(ctx, `${i + 1}`, r.x + 10, r.y + 16, 10, usable ? C.gold : C.faint, { weight: 700, font: FONTS.mono });
-    text(ctx, ab.name, r.x + 26, r.y + 16, 11.5, usable ? C.text : C.dim, { weight: 600 });
+    text(ctx, `${i + 1}`, r.x + 8, r.y + 16, 10, usable ? C.gold : C.faint, { weight: 700, font: FONTS.mono });
     const cd = unit.cooldowns?.[key2] ?? 0;
-    if (cd > 0) text(ctx, `ready in ${cd}`, r.x + r.w - 10, r.y + 16, 9.5, C.warn, { align: 'right' });
+    const label = cd > 0 ? ab.name : ab.name;
+    ctx.save();
+    ctx.font = `600 11px ${FONTS.ui}`;
+    const room = r.w - 26 - (cd > 0 ? 60 : 8);
+    let shown = label;
+    if (ctx.measureText(shown).width > room) {
+      while (shown.length > 3 && ctx.measureText(`${shown}…`).width > room) shown = shown.slice(0, -1);
+      shown = `${shown}…`;
+    }
+    ctx.restore();
+    text(ctx, shown, r.x + 22, r.y + 16, 11, usable ? C.text : C.dim, { weight: 600 });
+    if (cd > 0) text(ctx, `ready in ${cd}`, r.x + r.w - 8, r.y + 16, 9.5, C.warn, { align: 'right' });
   });
   // One description slot: the armed ability's text, else the unit's flavour, wrapped to two lines.
   const desc = armed ? ABILITIES[armed].desc : unit.cls.blurb;
   const lines = wrap(ctx, desc, w - 42, 10).slice(0, 2);
   lines.forEach((line, i) => {
-    text(ctx, line, x + 28, y + 150 + i * 12, 10, armed ? C.goldSoft : C.dim);
+    text(ctx, line, x + 28, y + 166 + i * 12, 10, armed ? C.goldSoft : C.dim);
   });
-  text(ctx, 'Right-click: back · Enter: act · E: end turn', x + 28, y + 150 + lines.length * 12 + 10, 9, C.faint);
+  text(ctx, 'Right-click: back · Enter: act · E: end turn', x + 28, y + 166 + lines.length * 12 + 10, 9, C.faint);
 }
 
 // The footer: a line of guidance, then the orders you can give, each with its price.
@@ -1124,8 +1246,13 @@ function drawFooter(ctx, state, view) {
     text(ctx, o.cost ? String(o.cost) : '–', ox + w - 10, y + 42, 11, o.cost ? C.gold : C.faint, { align: 'right', font: FONTS.mono, weight: 700 });
     ox += w + 8;
   }
-  // The type scale, in the corner: every size the game uses, in order.
-  text(ctx, TYPE_SCALE.join('/'), VIEW.w - 24, y + 42, 10, C.faint, { align: 'right', font: FONTS.mono });
+  // What the game holds, in the corner: classes and skills, champions and coasts,
+  // foes, statuses and the terrains the tide writes on. Counted, never typed by hand.
+  const scale = [
+    `${SCALE.classes}/${SCALE.skills}`, `${SCALE.champions}/${SCALE.maps}`, `${SCALE.foes} foes`,
+    `${SCALE.statuses} states`, `${SCALE.terrains} grounds`, TYPE_SCALE.join('/'),
+  ].join(' · ');
+  text(ctx, scale, VIEW.w - 24, y + 42, 10, C.faint, { align: 'right', font: FONTS.mono });
 }
 
 // ---- the whole battle screen ----
@@ -1249,14 +1376,27 @@ function drawEnd(ctx, state, view) {
   text(ctx, won ? 'THE LIGHT HOLDS' : 'THE LIGHT GOES OUT', VIEW.w / 2, y + 62, 30, won ? C.gold : C.bad, { align: 'center', font: FONTS.display, weight: 700 });
   text(ctx, won ? `${state.enc.name} is cleared.` : 'The crew is lost to the drowned coast.', VIEW.w / 2, y + 94, 14, C.text, { align: 'center' });
   const s = state.statistics;
-  const lines = [
-    `Rounds: ${Math.max(1, state.round)}`,
-    `Damage dealt: ${s.dealt}`,
-    `Damage taken: ${s.taken}`,
-    `Drowned cleared: ${s.kills}`,
+  const standing = state.units.filter((u) => u.team === 'crew' && u.alive).length;
+  const front = Math.min(state.tide?.maxRing ?? 0, Math.max(0, state.round - 1));
+  const deepNow = state.map.rows.flat().filter((ch) => ch === '=').length;
+  const rows = [
+    ['coast', `${state.enc.index + 1} of ${MAPS.length} · ${state.enc.name} · round ${Math.max(1, state.round)}`],
+    ['struck', `${s.dealt} dealt · ${s.taken} taken`],
+    ['drowned', `${s.kills} cleared · ${standing} of 4 standing`],
+    ['tide', state.tideReport ? `ring ${front} of ${state.tide.maxRing} · +${state.tideReport.toWet + state.tideReport.toShallow + state.tideReport.toDeep} tiles flooded` : `ring ${front} of ${state.tide?.maxRing ?? 0} · ${deepNow} tiles deep`],
   ];
-  lines.forEach((line, i) => text(ctx, line, VIEW.w / 2 - 160, y + 132 + i * 24, 13, C.dim));
-  text(ctx, won && view.hasNext ? 'Click or press Enter: next shore' : 'Click or press Enter: back to the coast', VIEW.w / 2, y + h - 34, 14, C.text, { align: 'center', weight: 600 });
+  let ly = y + 124;
+  for (const [label, value] of rows) {
+    text(ctx, label.toUpperCase(), VIEW.w / 2 - 190, ly, 9, C.gold, { weight: 700 });
+    text(ctx, value, VIEW.w / 2 - 130, ly, 13, C.text);
+    ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+    ctx.beginPath();
+    ctx.moveTo(VIEW.w / 2 - 190, ly + 8);
+    ctx.lineTo(VIEW.w / 2 + 190, ly + 8);
+    ctx.stroke();
+    ly += 26;
+  }
+  text(ctx, won && view.hasNext ? `Click or press Enter: ${MAPS[state.enc.index + 1]?.name ?? 'next coast'}` : 'Click or press Enter: back to the coast', VIEW.w / 2, y + h - 34, 14, C.text, { align: 'center', weight: 600 });
 }
 
 export function drawHelp(ctx) {
@@ -1278,7 +1418,7 @@ export function drawHelp(ctx) {
     ['Move', 'Click a crew member, then a highlighted tile. You may undo a move with Backspace.'],
     ['Act', 'Click a foe in range to strike, or press 1-4 for an ability, then pick its target.'],
     ['Preview', 'Hover a foe before you strike: the HIT card shows the odds, the damage and whether it kills.'],
-    ['Tide', 'Every 4th round the sea climbs. Surf becomes shallows, shallows become deep water.'],
+    ['Tide', 'Every round the sea climbs one ring: wet, then shallow, then deep. Raised ground stays dry.'],
     ['Drowning', 'A unit pushed into deep water is lost. Use it. Beware it.'],
     ['Terrain', 'Coral rises give high ground (+15% to hit). Ruins are cover (-20%). Wet ground soaks.'],
     ['Soaked', 'Soaked units take +3 damage and double from Chain Lightning. Salt or dry land clears it.'],
@@ -1294,9 +1434,21 @@ export function drawHelp(ctx) {
 // ---- the campaign screen ----
 
 function shoreState(cv, i) {
-  if (i < cv.shore) return 'cleared';
-  if (i === cv.shore) return cv.shore > 0 ? 'next' : 'start';
+  const s = cv.shores?.[i];
+  if (!s) return 'sealed';
+  if (s.cleared >= 8) return 'cleared';
+  if (s.active) return s.cleared > 0 ? 'next' : 'start';
   return 'sealed';
+}
+
+const CAMP = { x: 64, y: 508, w: 108, h: 92, gap: 12 };
+
+/** The camp card rectangles: one place computes them, so a click lands where the card is. */
+export function campRects(cv) {
+  const n = cv?.roster?.length ?? 4;
+  const out = [];
+  for (let i = 0; i < n; i += 1) out.push({ slot: i, x: CAMP.x + i * (CAMP.w + CAMP.gap), y: CAMP.y, w: CAMP.w, h: CAMP.h });
+  return out;
 }
 
 // The front door is the campaign itself: the three shores, the four survivors, and the
@@ -1343,11 +1495,11 @@ export function drawCampaign(ctx, cv) {
   ctx.stroke();
   text(ctx, 'Three shores. Four survivors. One light.', 66, 162, 14, C.faint);
 
-  // ---- the coast: three shores ----
-  text(ctx, 'THE COAST', 64, 210, 10, C.faint, { weight: 700 });
+  // ---- the coast: three shores, eight coasts each ----
+  text(ctx, 'THE COAST · 24 COASTS, 3 SHORES', 64, 210, 10, C.faint, { weight: 700 });
   const shoreW = 520;
   for (let i = 0; i < 3; i += 1) {
-    const map = MAPS[i];
+    const shore = cv.shores?.[i] ?? { name: '', note: '', cleared: 0, current: null };
     const st = shoreState(cv, i);
     const y = 222 + i * 86;
     const active = st === 'start' || st === 'next';
@@ -1368,10 +1520,12 @@ export function drawCampaign(ctx, cv) {
       ctx.arc(92, y + 37, 13 + Math.sin(time * 3) * 2, 0, Math.PI * 2);
       ctx.stroke();
     }
-    text(ctx, `${i + 1}  ${map.name}`, 112, y + 26, 24, st === 'sealed' ? C.dim : C.text, { font: FONTS.display, weight: 700 });
-    text(ctx, map.subtitle, 112, y + 46, 14, C.faint);
+    text(ctx, `${i + 1}  ${shore.name}`, 112, y + 24, 22, st === 'sealed' ? C.dim : C.text, { font: FONTS.display, weight: 700 });
+    text(ctx, shore.note, 112, y + 42, 12, C.faint);
+    text(ctx, shore.current ? `next: ${shore.current}` : `${shore.cleared} of 8 coasts cleared`, 112, y + 58, 11, st === 'sealed' ? C.faint : C.goldSoft);
     const word = st === 'cleared' ? 'CLEARED' : st === 'start' ? 'TO SAIL' : st === 'next' ? 'CONTINUE' : 'BEYOND';
     text(ctx, word, 64 + shoreW - 16, y + 26, 10, st === 'sealed' ? C.faint : st === 'cleared' ? C.good : C.gold, { align: 'right', weight: 700 });
+    text(ctx, `${shore.cleared}/8`, 64 + shoreW - 16, y + 58, 11, st === 'sealed' ? C.faint : C.dim, { align: 'right', font: FONTS.mono });
     if (st === 'sealed') {
       ctx.fillStyle = 'rgba(8,16,22,0.45)';
       roundRect(ctx, 64, y, shoreW, 74, 8);
@@ -1379,34 +1533,36 @@ export function drawCampaign(ctx, cv) {
     }
   }
 
-  // ---- the camp: the four survivors ----
-  text(ctx, 'THE CAMP', 64, 500, 10, C.faint, { weight: 700 });
-  text(ctx, 'Four survivors, one fire.', 64, 520, 14, C.dim);
-  (cv.survivors ?? []).forEach((u, i) => {
-    const x = 64 + i * 132;
-    const y = 534;
+  // ---- the camp: four deployed of fourteen survivors ----
+  text(ctx, 'THE CAMP', 64, 490, 10, C.faint, { weight: 700 });
+  text(ctx, 'Four deploy. Click a card to swap her class.', 64, 504, 11, C.dim);
+  for (const card of campRects(cv)) {
+    const u = cv.roster?.[card.slot];
+    if (!u) continue;
+    const { x, y, w, h } = card;
     ctx.fillStyle = 'rgba(17,36,48,0.85)';
-    roundRect(ctx, x, y, 120, 102, 6);
+    roundRect(ctx, x, y, w, h, 6);
     ctx.fill();
     ctx.strokeStyle = 'rgba(242,193,78,0.3)';
     ctx.stroke();
-    const fake = { kind: u.key, cls: u.cls, facing: 1, bob: i * 1.3, alive: true, soaked: 0, guard: 0, clotted: 0, hp: u.cls.maxHp, maxHp: u.cls.maxHp, team: 'crew' };
+    const fake = { kind: u.key, cls: u.cls, facing: 1, bob: card.slot * 1.3, alive: true, soaked: 0, guard: 0, clotted: 0, hp: u.cls.maxHp, maxHp: u.cls.maxHp, team: 'crew' };
     ctx.save();
     ctx.beginPath();
-    roundRect(ctx, x, y, 120, 70, 6);
+    roundRect(ctx, x, y, w, 64, 6);
     ctx.clip();
-    drawUnitInRect(ctx, fake, x + 60, y + 62, 0.9, time);
+    drawUnitInRect(ctx, fake, x + w / 2, y + 58, 0.82, time);
     ctx.restore();
-    text(ctx, u.cls.name, x + 60, y + 80, 14, C.text, { align: 'center', weight: 600 });
-    text(ctx, u.cls.role, x + 60, y + 94, 10, C.faint, { align: 'center' });
-  });
+    text(ctx, u.cls.name, x + w / 2, y + 76, 12, C.text, { align: 'center', weight: 600 });
+    text(ctx, u.cls.role, x + w / 2, y + 90, 9, C.faint, { align: 'center' });
+  }
+
 
   // ---- the ledger ----
   const lx = 660;
   const lw = VIEW.w - lx - 64;
   text(ctx, 'THE LEDGER', lx, 210, 10, C.faint, { weight: 700 });
   ctx.fillStyle = 'rgba(17,36,48,0.78)';
-  roundRect(ctx, lx, 222, lw, 340, 8);
+  roundRect(ctx, lx, 222, lw, 322, 8);
   ctx.fill();
   ctx.strokeStyle = C.lineSoft;
   ctx.stroke();
@@ -1435,11 +1591,26 @@ export function drawCampaign(ctx, cv) {
       text(ctx, e.here ? 'the shore you reached' : `round ${e.rounds ?? '?'}`, lx + 30, y + 14, 12, C.faint);
     });
   }
-  text(ctx, 'THE LIGHT', lx, 600, 10, C.faint, { weight: 700 });
-  text(ctx, cv.shore > 0 ? 'Three shores. Four survivors. One light.' : 'The lamp is out. Sail and relight it.', lx, 622, 14, C.dim);
+  // The fourteen who can walk out of camp, the four deployed in gold.
+  text(ctx, 'THE FOURTEEN', lx, 562, 10, C.faint, { weight: 700 });
+  const deployed = new Set((cv.roster ?? []).map((u) => u.cls.name));
+  let nx = lx;
+  let ny = 578;
+  for (const c of cv.allClasses ?? []) {
+    ctx.save();
+    ctx.font = `600 10px ${FONTS.ui}`;
+    const wid = ctx.measureText(c.cls.name).width + 12;
+    ctx.restore();
+    if (nx + wid > lx + lw) {
+      nx = lx;
+      ny += 14;
+    }
+    text(ctx, c.cls.name, nx, ny, 10, deployed.has(c.cls.name) ? C.goldSoft : C.dim, { weight: 600 });
+    nx += wid;
+  }
 
   // ---- the call to action ----
-  const prompt = cv.shore > 0 ? `Click to continue at ${MAPS[cv.shore].name}` : 'Click to sail';
+  const prompt = cv.shore > 0 ? `Sail to ${MAPS[cv.shore]?.name ?? 'the last coast'}` : 'Click to sail';
   const a = 0.65 + Math.sin(time * 3) * 0.25;
   ctx.fillStyle = 'rgba(242,193,78,0.14)';
   roundRect(ctx, 64, 648, 520, 44, 8);

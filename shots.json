@@ -1,6 +1,6 @@
 [
-  { "name": "1-breakwater.jpg", "query": "?shot=breakwater&seed=3" },
-  { "name": "2-tide.jpg", "query": "?shot=tide&seed=2" },
-  { "name": "3-lamp.jpg", "query": "?shot=lamp&seed=1" },
-  { "name": "4-title.jpg", "query": "?shot=title&seed=1" }
+  { "name": "1-flank.jpg", "query": "?shot=flank&seed=5" },
+  { "name": "2-tide.jpg", "query": "?shot=tide&seed=3" },
+  { "name": "3-camp.jpg", "query": "?shot=camp&seed=1" },
+  { "name": "4-ledger.jpg", "query": "?shot=ledger&seed=2" }
 ]

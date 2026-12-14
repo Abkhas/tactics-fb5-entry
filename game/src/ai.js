@@ -5,7 +5,7 @@
 import { movementRange, pathTo, dist, hasLineOfSight } from './grid.js';
 import { hitChance, damagePreview, canStrike } from './combat.js';
 import { tileAt } from './terrain.js';
-import { ABILITIES } from './units.js';
+import { abilityByKey } from './units.js';
 
 function occupiedBy(state, exclude) {
   return (x, y) => state.units.some((u) => u.alive && u.id !== exclude && u.x === x && u.y === y);
@@ -29,7 +29,7 @@ export function planEnemyTurn(state, foe) {
       .map((c) => ({ c, d: dist(cell.x, cell.y, c.x, c.y), visible: dist(cell.x, cell.y, c.x, c.y) <= 1 || hasLineOfSight(state.map, cell.x, cell.y, c.x, c.y) }))
       .filter((e) => e.d <= reach && e.visible);
     for (const e of near) {
-      const { chance } = hitChance({ ...foe, x: cell.x, y: cell.y }, e.c, state.map, {});
+      const { chance } = hitChance({ ...foe, x: cell.x, y: cell.y }, e.c, state.map, { allies: state.units });
       const { dmg } = damagePreview({ ...foe, x: cell.x, y: cell.y }, e.c, state.map, {});
       const kill = e.c.hp <= dmg ? 16 : 0;
       const low = e.c.hp <= e.c.maxHp * 0.4 ? 5 : 0;
@@ -38,7 +38,7 @@ export function planEnemyTurn(state, foe) {
     }
     // Abilities: a priest mends the hurt, a brute slams, a champion uses its big move.
     for (const key2 of foe.cls.abilities) {
-      const ab = ABILITIES[key2];
+      const ab = abilityByKey(key2);
       if (!ab) continue;
       if ((foe.cooldowns[key2] ?? 0) > 0) continue;
       if (ab.target === 'ally' && key2 === 'healFoes') {
@@ -47,7 +47,7 @@ export function planEnemyTurn(state, foe) {
       } else if (ab.target === 'foe') {
         const victims = crew.filter((c) => dist(cell.x, cell.y, c.x, c.y) <= ab.range && (dist(cell.x, cell.y, c.x, c.y) <= 1 || hasLineOfSight(state.map, cell.x, cell.y, c.x, c.y)));
         for (const c of victims) {
-          const { chance } = hitChance({ ...foe, x: cell.x, y: cell.y }, c, state.map, {});
+          const { chance } = hitChance({ ...foe, x: cell.x, y: cell.y }, c, state.map, { allies: state.units });
           const { dmg } = damagePreview({ ...foe, x: cell.x, y: cell.y }, c, state.map, { flat: key2 === 'slam' ? 3 : 0 });
           const value = chance * 0.3 + dmg * 1.4 + (c.hp <= dmg ? 14 : 0) + (key2 === 'echoWave' ? 4 : 0);
           if (value > score) score = value;
@@ -74,7 +74,7 @@ export function planEnemyTurn(state, foe) {
     best.action = { kind: 'attack', targetId: crewIn[0].id };
   }
   for (const key2 of foe.cls.abilities) {
-    const ab = ABILITIES[key2];
+    const ab = abilityByKey(key2);
     if (!ab) continue;
     if ((foe.cooldowns[key2] ?? 0) > 0) continue;
     if (ab.target === 'foe') {

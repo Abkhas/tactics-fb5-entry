@@ -6,8 +6,18 @@
 
 **Saltwake: the drowned coast** is a turn-based tactics game for
 [make.fun](https://make.fun)'s best turn-based tactics game bounty. Four survivors hold a
-lighthouse against the drowned while the tide eats the map. Three shores, four crew classes,
-terrain that soaks and coral that gives high ground.
+lighthouse against the drowned while the tide eats the map. Three shores and 24 coasts,
+14 crew classes with 56 skills, 15 kinds of foe and 10 champions, terrain that soaks and
+coral that gives high ground.
+
+## About
+
+Saltwake is a small isometric tactics game in plain ES modules, drawn on a 2D canvas with no
+engine and no build step. Every round the sea climbs one ring inward: wet sand becomes
+shallow, shallow becomes deep, and anything that is not raised ground eventually drowns.
+You pick four of fourteen survivors for camp, sail eight coasts per shore, and the ledger
+remembers every run that ended. A clean flank reads 90% to hit; the tide is the other
+opponent.
 
 ## Play
 
@@ -19,7 +29,7 @@ node serve.ts
 ```
 
 Then open <http://localhost:8080>. The first screen is the campaign: the three shores, the
-four survivors, and a ledger of every run that ended. The board is isometric; a footer lists
+camp of four survivors, and a ledger of every run that ended. The board is isometric; a footer lists
 your orders with their prices, and hovering a foe shows a HIT card with the odds, the damage
 and whether the blow kills.
 
